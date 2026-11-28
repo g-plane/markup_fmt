@@ -1,8 +1,8 @@
 use anyhow::Error;
-use dprint_core::configuration::{ConfigKeyMap, GlobalConfiguration};
+use dprint_core::configuration::GlobalConfiguration;
 use insta::{Settings, assert_snapshot, glob};
 use markup_fmt::{
-    FormatError,
+    FormatError, Language,
     config::{FormatOptions, ScriptFormatter},
     detect_language, format_text,
 };
@@ -16,15 +16,6 @@ fn integration_with_dprint_ts_snapshot() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Default::default(),
             Err(e) => panic!("{e}"),
         };
-        let style_config: ConfigKeyMap = fs::read_to_string(path.with_extension("toml"))
-            .ok()
-            .and_then(|file| {
-                toml::from_str::<toml::Table>(&file)
-                    .unwrap()
-                    .remove("malva")
-            })
-            .map(|malva| malva.try_into().unwrap())
-            .unwrap_or_default();
         let file_name = path.file_name().and_then(|file_name| file_name.to_str());
         if file_name.is_some_and(|file_name| file_name.starts_with("deno")) {
             options.language.script_indent = true;
@@ -37,7 +28,7 @@ fn integration_with_dprint_ts_snapshot() {
             &options,
             |code, hints| -> anyhow::Result<Cow<str>> {
                 let ext = hints.ext;
-                let mut additional_config =
+                let additional_config =
                     dprint_plugin_markup::build_additional_config(hints, &options);
                 let global_config = GlobalConfiguration {
                     line_width: Some(options.layout.print_width as u32),
@@ -46,7 +37,6 @@ fn integration_with_dprint_ts_snapshot() {
                     ..Default::default()
                 };
                 if let Some(syntax) = malva::detect_syntax(Path::new("file").with_extension(ext)) {
-                    additional_config.extend(style_config.clone());
                     malva::format_text(
                         code,
                         syntax,
@@ -135,6 +125,44 @@ fn integration_with_dprint_ts_snapshot() {
                 assert_snapshot!(name, output);
             });
         }
+    );
+}
+
+#[test]
+fn interpolations_follow_reordered_css_declarations() {
+    let input = "<style>
+  .theme {
+    color: {{ fg }};
+    background: {{ bg }};
+  }
+</style>
+";
+    let mut malva_options = malva::config::FormatOptions::default();
+    malva_options.language.declaration_order = Some(malva::config::DeclarationOrder::Alphabetical);
+    let output = format_text(
+        input,
+        Language::Jinja,
+        &Default::default(),
+        |code, hints| {
+            if hints.ext == "css" {
+                malva::format_text(code, malva::Syntax::Css, &malva_options)
+                    .map(Cow::from)
+                    .map_err(Error::from)
+            } else {
+                Ok(Cow::from(code))
+            }
+        },
+    )
+    .unwrap();
+    similar_asserts::assert_eq!(
+        output,
+        "<style>
+.theme {
+  background: {{ bg }};
+  color: {{ fg }};
+}
+</style>
+"
     );
 }
 
