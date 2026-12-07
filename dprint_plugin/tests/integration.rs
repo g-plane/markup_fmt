@@ -2,7 +2,7 @@ use anyhow::Error;
 use dprint_core::configuration::GlobalConfiguration;
 use insta::{Settings, assert_snapshot, glob};
 use markup_fmt::{
-    FormatError,
+    FormatError, Language,
     config::{FormatOptions, ScriptFormatter},
     detect_language, format_text,
 };
@@ -125,6 +125,44 @@ fn integration_with_dprint_ts_snapshot() {
                 assert_snapshot!(name, output);
             });
         }
+    );
+}
+
+#[test]
+fn interpolations_follow_reordered_css_declarations() {
+    let input = "<style>
+  .theme {
+    color: {{ fg }};
+    background: {{ bg }};
+  }
+</style>
+";
+    let mut malva_options = malva::config::FormatOptions::default();
+    malva_options.language.declaration_order = Some(malva::config::DeclarationOrder::Alphabetical);
+    let output = format_text(
+        input,
+        Language::Jinja,
+        &Default::default(),
+        |code, hints| {
+            if hints.ext == "css" {
+                malva::format_text(code, malva::Syntax::Css, &malva_options)
+                    .map(Cow::from)
+                    .map_err(Error::from)
+            } else {
+                Ok(Cow::from(code))
+            }
+        },
+    )
+    .unwrap();
+    similar_asserts::assert_eq!(
+        output,
+        "<style>
+.theme {
+  background: {{ bg }};
+  color: {{ fg }};
+}
+</style>
+"
     );
 }
 
