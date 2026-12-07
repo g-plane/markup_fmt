@@ -2762,7 +2762,7 @@ fn mask_interpolations(statics: &[&str]) -> String {
     };
     let mut masked = String::from(*first);
     for (slot, text) in rest.iter().enumerate() {
-        let _ = write!(masked, "{INTERPOLATION_PLACEHOLDER}{slot}_");
+        let _ = write!(masked, "{INTERPOLATION_PLACEHOLDER}{slot}");
         masked.push_str(text);
     }
     masked
@@ -2783,7 +2783,14 @@ where
     let mut pieces = formatted.split(INTERPOLATION_PLACEHOLDER);
     let mut restored = String::from(pieces.next().unwrap_or_default());
     for piece in pieces {
-        let (slot, text) = piece.split_once('_').unwrap_or(("", piece));
+        let (slot, text) = piece
+            .split_at_checked(
+                piece
+                    .char_indices()
+                    .find_map(|(i, c)| (!c.is_ascii_digit()).then_some(i))
+                    .unwrap_or(piece.len()),
+            )
+            .unwrap_or(("", piece));
         // A slot without an interpolation comes from an unterminated `{{`; it renders as nothing.
         if let Some(&(expr, start)) = slot.parse().ok().and_then(|slot: usize| dynamics.get(slot)) {
             restored.push_str(&match ctx.language {
