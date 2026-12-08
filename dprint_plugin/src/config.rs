@@ -478,6 +478,7 @@ pub(crate) fn resolve_config(
         .map(String::from)
         .collect(),
         file_names: vec![],
+        additive: false,
     };
 
     PluginResolveConfigurationResult {

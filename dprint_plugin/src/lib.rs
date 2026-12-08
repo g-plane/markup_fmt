@@ -1,11 +1,10 @@
 use crate::config::{PluginOptions, resolve_config};
-use anyhow::Result;
 use dprint_core::{
     configuration::{ConfigKeyMap, GlobalConfiguration},
     plugins::{
-        CheckConfigUpdatesMessage, ConfigChange, FormatResult, PluginInfo,
-        PluginResolveConfigurationResult, SyncFormatRequest, SyncHostFormatRequest,
-        SyncPluginHandler,
+        CheckConfigUpdatesMessage, ConfigChange, FormatError as DprintFormatError, FormatResult,
+        PluginInfo, PluginResolveConfigurationResult, SyncFormatRequest, SyncHostFormatRequest,
+        SyncPluginHandler, format_file_bytes_as_text, is_same_text,
     },
 };
 use markup_fmt::{
@@ -31,6 +30,8 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
                 "https://plugins.dprint.dev/g-plane/markup_fmt/v{version}/schema.json",
             ),
             update_url: Some("https://plugins.dprint.dev/g-plane/markup_fmt/latest.json".into()),
+            supports_range_formatting: false,
+            skip_stable_format: false,
         }
     }
 
@@ -46,7 +47,10 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
         resolve_config(config, global_config)
     }
 
-    fn check_config_updates(&self, _: CheckConfigUpdatesMessage) -> Result<Vec<ConfigChange>> {
+    fn check_config_updates(
+        &self,
+        _: CheckConfigUpdatesMessage,
+    ) -> Result<Vec<ConfigChange>, DprintFormatError> {
         Ok(Vec::new())
     }
 
@@ -55,47 +59,50 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
         request: SyncFormatRequest<PluginOptions>,
         mut format_with_host: impl FnMut(SyncHostFormatRequest) -> FormatResult,
     ) -> FormatResult {
-        let format_result = format_text(
-            std::str::from_utf8(&request.file_bytes)?,
-            select_language(request.file_path, request.config),
-            &request.config.format,
-            |code, hints| {
-                let mut file_name = request
-                    .file_path
-                    .file_name()
-                    .expect("missing file name")
-                    .to_owned();
-                file_name.push("#.");
-                file_name.push(hints.ext);
-                let additional_config = build_additional_config(hints, &request.config.format);
-                format_with_host(SyncHostFormatRequest {
-                    file_path: &request.file_path.with_file_name(file_name),
-                    file_bytes: code.as_bytes(),
-                    range: None,
-                    override_config: &additional_config,
-                })
-                .and_then(|result| match result {
-                    Some(code) => String::from_utf8(code)
-                        .map(|s| s.into())
-                        .map_err(anyhow::Error::from),
-                    None => Ok(code.into()),
-                })
-            },
-        );
-        match format_result {
-            Ok(code) => Ok(Some(code.into_bytes())),
-            Err(FormatError::Syntax(err)) => Err(err.into()),
-            Err(FormatError::External(errors)) => {
-                let msg = errors.into_iter().fold(
-                    String::from("failed to format code with external formatter:\n"),
-                    |mut msg, error| {
-                        msg.push_str(&format!("{error}\n"));
-                        msg
-                    },
-                );
-                Err(anyhow::anyhow!(msg))
+        format_file_bytes_as_text(request.file_bytes, request.range, |source, _| {
+            let format_result = format_text(
+                &source,
+                select_language(request.file_path, request.config),
+                &request.config.format,
+                |code, hints| {
+                    let mut file_name = request
+                        .file_path
+                        .file_name()
+                        .expect("missing file name")
+                        .to_owned();
+                    file_name.push("#.");
+                    file_name.push(hints.ext);
+                    let additional_config = build_additional_config(hints, &request.config.format);
+                    format_with_host(SyncHostFormatRequest {
+                        file_path: &request.file_path.with_file_name(file_name),
+                        file_bytes: code.as_bytes(),
+                        range: None,
+                        override_config: &additional_config,
+                    })
+                    .and_then(|result| match result {
+                        Some(code) => String::from_utf8(code)
+                            .map(|s| s.into())
+                            .map_err(DprintFormatError::from),
+                        None => Ok(code.into()),
+                    })
+                    .map_err(|error| anyhow::anyhow!(error))
+                },
+            );
+            match format_result {
+                Ok(formatted) => Ok((!is_same_text(&*source, &formatted)).then_some(formatted)),
+                Err(FormatError::Syntax(error)) => Err(DprintFormatError::new(error)),
+                Err(FormatError::External(errors)) => {
+                    let msg = errors.into_iter().fold(
+                        String::from("failed to format code with external formatter:\n"),
+                        |mut msg, error| {
+                            msg.push_str(&format!("{error}\n"));
+                            msg
+                        },
+                    );
+                    Err(DprintFormatError::from(msg))
+                }
             }
-        }
+        })
     }
 }
 

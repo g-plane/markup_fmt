@@ -54,6 +54,7 @@ fn integration_with_dprint_ts_snapshot() {
                             &global_config,
                         )
                         .config,
+                        &Default::default(),
                     )
                     .map(|formatted| {
                         if let Some(formatted) = formatted {
@@ -62,18 +63,20 @@ fn integration_with_dprint_ts_snapshot() {
                             Cow::from(code)
                         }
                     })
+                    .map_err(Error::from)
                 } else if matches!(ext, "tsx" | "ts" | "mts" | "jsx" | "js" | "mjs") {
                     dprint_plugin_typescript::format_text(
                         dprint_plugin_typescript::FormatTextOptions {
                             path: &Path::new("file").with_extension(ext),
                             extension: Some(ext),
-                            text: code.to_owned(),
+                            text: code,
                             config: &dprint_plugin_typescript::configuration::resolve_config(
                                 additional_config,
                                 &global_config,
                             )
                             .config,
                             external_formatter: None,
+                            memory: &Default::default(),
                         },
                     )
                     .map(|formatted| {
@@ -83,6 +86,7 @@ fn integration_with_dprint_ts_snapshot() {
                             Cow::from(code)
                         }
                     })
+                    .map_err(Error::from)
                 } else {
                     Ok(Cow::from(code))
                 }

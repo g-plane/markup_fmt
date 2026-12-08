@@ -48,6 +48,7 @@ fn main() {
                         &global_config,
                     )
                     .config,
+                    &Default::default(),
                 )
                 .map(|formatted| {
                     if let Some(formatted) = formatted {
@@ -56,17 +57,19 @@ fn main() {
                         Cow::from(code)
                     }
                 })
+                .map_err(Error::from)
             } else if matches!(ext, "tsx" | "ts" | "mts" | "jsx" | "js" | "mjs") {
                 dprint_plugin_typescript::format_text(dprint_plugin_typescript::FormatTextOptions {
                     path: &Path::new("file").with_extension(ext),
                     extension: Some(ext),
-                    text: code.to_owned(),
+                    text: code,
                     config: &dprint_plugin_typescript::configuration::resolve_config(
                         additional_config,
                         &global_config,
                     )
                     .config,
                     external_formatter: None,
+                    memory: &Default::default(),
                 })
                 .map(|formatted| {
                     if let Some(formatted) = formatted {
@@ -75,6 +78,7 @@ fn main() {
                         Cow::from(code)
                     }
                 })
+                .map_err(Error::from)
             } else {
                 Ok(Cow::from(code))
             }
