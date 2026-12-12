@@ -2,7 +2,7 @@ use anyhow::Error;
 use dprint_core::configuration::GlobalConfiguration;
 use insta::{Settings, assert_snapshot, glob};
 use markup_fmt::{
-    FormatError, Language,
+    Arena, FormatError, Language,
     config::{FormatOptions, ScriptFormatter},
     detect_language, format_text,
 };
@@ -10,7 +10,11 @@ use std::{borrow::Cow, fs, io, path::Path};
 
 #[test]
 fn integration_with_dprint_ts_snapshot() {
-    fn format_with_dprint_ts(input: &str, path: &Path) -> Result<String, FormatError> {
+    fn format_with_dprint_ts(
+        input: &str,
+        path: &Path,
+        arena: &Arena,
+    ) -> Result<String, FormatError> {
         let mut options = match fs::read_to_string(path.with_extension("toml")) {
             Ok(file) => toml::from_str::<FormatOptions>(&file).unwrap(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Default::default(),
@@ -26,6 +30,7 @@ fn integration_with_dprint_ts_snapshot() {
             input,
             detect_language(path).unwrap(),
             &options,
+            arena,
             |code, hints| -> anyhow::Result<Cow<str>> {
                 let ext = hints.ext;
                 let additional_config =
@@ -94,11 +99,12 @@ fn integration_with_dprint_ts_snapshot() {
         )
     }
 
+    let mut arena = Arena::default();
     glob!(
         "integration/**/*.{html,vue,svelte,astro,jinja,njk,vto}",
         |path| {
             let input = fs::read_to_string(path).unwrap();
-            let output = format_with_dprint_ts(&input, path)
+            let output = format_with_dprint_ts(&input, path, &arena)
                 .map_err(|err| format!("failed to format '{}': {:?}", path.display(), err))
                 .unwrap();
 
@@ -108,7 +114,7 @@ fn integration_with_dprint_ts_snapshot() {
                 path.display()
             );
 
-            let regression_format = format_with_dprint_ts(&output, path)
+            let regression_format = format_with_dprint_ts(&output, path, &arena)
                 .map_err(|err| {
                     format!(
                         "syntax error in stability test '{}': {:?}",
@@ -128,6 +134,7 @@ fn integration_with_dprint_ts_snapshot() {
                 let name = path.file_name().unwrap().to_str().unwrap();
                 assert_snapshot!(name, output);
             });
+            arena.reset();
         }
     );
 }
@@ -146,6 +153,7 @@ fn interpolations_follow_reordered_css_declarations() {
     let output = format_text(
         input,
         Language::Jinja,
+        &Default::default(),
         &Default::default(),
         |code, hints| {
             if hints.ext == "css" {

@@ -16,7 +16,9 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
-    let formatted = format_text(&code, language, &options, |code, _| Ok(code.into()))?;
+    let formatted = format_text(&code, language, &options, &Default::default(), |code, _| {
+        Ok(code.into())
+    })?;
     print!("{formatted}");
     Ok(())
 }

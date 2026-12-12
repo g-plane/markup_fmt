@@ -11,6 +11,7 @@ exclude = ["/tests"]
 [dependencies]
 aho-corasick = "1.1"
 anyhow = "1.0"
+bumpalo = { version = "3.20", features = ["boxed", "collections"] }
 css_dataset = { version = "0.4", default-features = false, features = ["tags"] }
 itertools = "0.15"
 memchr = "2.8"

@@ -5,6 +5,7 @@ use crate::{
     state::State,
 };
 use anyhow::Error;
+use bumpalo::Bump;
 use memchr::memchr;
 use regex::{Captures, Regex};
 use std::{borrow::Cow, sync::LazyLock};
@@ -24,6 +25,7 @@ where
     pub(crate) indent_width: usize,
     pub(crate) print_width: usize,
     pub(crate) options: &'b LanguageOptions,
+    pub(crate) arena: &'b Bump,
     pub(crate) external_formatter: F,
     pub(crate) external_formatter_errors: Vec<Error>,
 }

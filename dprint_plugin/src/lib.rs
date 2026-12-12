@@ -8,7 +8,7 @@ use dprint_core::{
     },
 };
 use markup_fmt::{
-    FormatError, Hints, Language,
+    Arena, FormatError, Hints, Language,
     config::{FormatOptions, Quotes, ScriptFormatter},
     format_text,
 };
@@ -16,7 +16,10 @@ use std::path::Path;
 
 mod config;
 
-pub struct MarkupFmtPluginHandler;
+#[derive(Default)]
+pub struct MarkupFmtPluginHandler {
+    arena: Arena,
+}
 
 impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
     fn plugin_info(&mut self) -> PluginInfo {
@@ -64,6 +67,7 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
                 &source,
                 select_language(request.file_path, request.config),
                 &request.config.format,
+                &self.arena,
                 |code, hints| {
                     let mut file_name = request
                         .file_path
@@ -88,6 +92,7 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
                     .map_err(|error| anyhow::anyhow!(error))
                 },
             );
+            self.arena.reset();
             match format_result {
                 Ok(formatted) => Ok((!is_same_text(&*source, &formatted)).then_some(formatted)),
                 Err(FormatError::Syntax(error)) => Err(DprintFormatError::new(error)),
@@ -109,7 +114,7 @@ impl SyncPluginHandler<PluginOptions> for MarkupFmtPluginHandler {
 #[cfg(target_arch = "wasm32")]
 dprint_core::generate_plugin_code!(
     MarkupFmtPluginHandler,
-    MarkupFmtPluginHandler,
+    MarkupFmtPluginHandler::default(),
     PluginOptions
 );
 

@@ -12,6 +12,7 @@ use crate::{
     error::{SyntaxError, SyntaxErrorKind},
     helpers,
 };
+use bumpalo::{Bump, boxed::Box, collections::Vec};
 use std::{iter::Peekable, str::CharIndices};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,14 +34,16 @@ pub enum Language {
 pub struct Parser<'s> {
     source: &'s str,
     language: Language,
+    arena: &'s Bump,
     chars: Peekable<CharIndices<'s>>,
 }
 
 impl<'s> Parser<'s> {
-    pub fn new(source: &'s str, language: Language) -> Self {
+    pub fn new(source: &'s str, language: Language, arena: &'s Bump) -> Self {
         Self {
             source,
             language,
+            arena,
             chars: source.char_indices().peekable(),
         }
     }
@@ -151,12 +154,12 @@ impl<'s> Parser<'s> {
         Ok((parsed, unsafe { self.source.get_unchecked(start..end) }))
     }
 
-    fn parse_angular_control_flow_children(&mut self) -> PResult<Vec<Node<'s>>> {
+    fn parse_angular_control_flow_children(&mut self) -> PResult<Vec<'s, Node<'s>>> {
         if self.chars.next_if(|(_, c)| *c == '{').is_none() {
             return Err(self.emit_error(SyntaxErrorKind::ExpectChar('{')));
         }
 
-        let mut children = vec![];
+        let mut children = Vec::new_in(self.arena);
         while let Some((_, c)) = self.chars.peek() {
             if *c == '}' {
                 self.chars.next();
@@ -168,12 +171,13 @@ impl<'s> Parser<'s> {
         Ok(children)
     }
 
-    fn parse_angular_defer(&mut self) -> PResult<Vec<AngularGenericBlock<'s>>> {
+    fn parse_angular_defer(&mut self) -> PResult<Vec<'s, AngularGenericBlock<'s>>> {
         if self.try_consume_str("@defer").is_none() {
             return Err(self.emit_error(SyntaxErrorKind::ExpectAngularBlock("defer")));
         }
         self.eat_ws();
-        let mut blocks = vec![self.parse_angular_generic_block("defer")?];
+        let mut blocks = Vec::with_capacity_in(1, self.arena);
+        blocks.push(self.parse_angular_generic_block("defer")?);
 
         loop {
             let chars = self.chars.clone();
@@ -223,7 +227,7 @@ impl<'s> Parser<'s> {
             }
         }
 
-        let mut aliases = vec![];
+        let mut aliases = Vec::new_in(self.arena);
         while self.chars.next_if(|(_, c)| *c == ';').is_some() {
             self.eat_ws();
             if self.rest().starts_with("let") {
@@ -299,7 +303,7 @@ impl<'s> Parser<'s> {
         self.eat_ws();
         let children = self.parse_angular_control_flow_children()?;
 
-        let mut else_if_blocks = vec![];
+        let mut else_if_blocks = Vec::new_in(self.arena);
         let mut else_children = None;
         loop {
             if !self.rest().trim_ascii_start().starts_with("@else") {
@@ -363,7 +367,7 @@ impl<'s> Parser<'s> {
 
     fn parse_angular_inline_script(&mut self, start: usize) -> PResult<(&'s str, usize)> {
         let end;
-        let mut chars_stack = vec![];
+        let mut chars_stack = Vec::new_in(self.arena);
         loop {
             match self.chars.peek() {
                 Some((_, c @ '\'' | c @ '"' | c @ '`')) => {
@@ -446,7 +450,7 @@ impl<'s> Parser<'s> {
         }
         self.eat_ws();
 
-        let mut arms = Vec::with_capacity(2);
+        let mut arms = Vec::with_capacity_in(2, self.arena);
         while let Some((_, '@')) = self.chars.peek() {
             self.chars.next();
             match self.chars.peek() {
@@ -557,9 +561,9 @@ impl<'s> Parser<'s> {
             return Err(self.emit_error(SyntaxErrorKind::ExpectAstroExpr));
         };
 
-        let mut children = Vec::with_capacity(1);
+        let mut children = Vec::with_capacity_in(1, self.arena);
         let mut has_line_comment = false;
-        let mut pair_stack = vec![];
+        let mut pair_stack = Vec::new_in(self.arena);
         let mut pos = self.peek_pos();
         while let Some((i, c)) = self.chars.peek() {
             match c {
@@ -614,7 +618,9 @@ impl<'s> Parser<'s> {
                                 children.last(),
                                 Some(AstroExprChild::Script(..)) | None
                             ));
-                            children.push(AstroExprChild::Template(vec![node]));
+                            let mut template_nodes = Vec::with_capacity_in(1, self.arena);
+                            template_nodes.push(node);
+                            children.push(AstroExprChild::Template(template_nodes));
                         }
                         pos = self.peek_pos();
                     } else {
@@ -801,7 +807,7 @@ impl<'s> Parser<'s> {
             );
             let start = start + 1;
             let mut end = start;
-            let mut chars_stack = vec![];
+            let mut chars_stack = Vec::new_in(self.arena);
             loop {
                 match self.chars.next() {
                     Some((i, c)) if c == quote => {
@@ -980,7 +986,7 @@ impl<'s> Parser<'s> {
         let tag_name = self.parse_tag_name()?;
         let void_element = helpers::is_void_element(tag_name, self.language);
 
-        let mut attrs = vec![];
+        let mut attrs = Vec::new_in(self.arena);
         let mut first_attr_same_line = true;
         loop {
             match self.chars.peek() {
@@ -993,7 +999,7 @@ impl<'s> Parser<'s> {
                                 tag_name,
                                 attrs,
                                 first_attr_same_line,
-                                children: vec![],
+                                children: Vec::new_in(self.arena),
                                 self_closing: true,
                                 void_element,
                             });
@@ -1011,7 +1017,7 @@ impl<'s> Parser<'s> {
                             tag_name,
                             attrs,
                             first_attr_same_line,
-                            children: vec![],
+                            children: Vec::new_in(self.arena),
                             self_closing: false,
                             void_element,
                         });
@@ -1033,7 +1039,7 @@ impl<'s> Parser<'s> {
             }
         }
 
-        let mut children = vec![];
+        let mut children = Vec::new_in(self.arena);
         let should_parse_raw = self.language != Language::Xml
             && (tag_name.eq_ignore_ascii_case("script")
                 || tag_name.eq_ignore_ascii_case("style")
@@ -1121,7 +1127,7 @@ impl<'s> Parser<'s> {
         };
         let start = start + 1;
 
-        let mut pair_stack = vec![];
+        let mut pair_stack = Vec::new_in(self.arena);
         let end;
         loop {
             match self.chars.next() {
@@ -1233,12 +1239,12 @@ impl<'s> Parser<'s> {
         tag_name: &str,
         tag_start: usize,
         children_parser: &mut F,
-    ) -> PResult<Vec<T>>
+    ) -> PResult<Vec<'s, T>>
     where
         T: HasJinjaFlowControl<'s>,
         F: FnMut(&mut Self) -> PResult<T>,
     {
-        let mut children = vec![];
+        let mut children = Vec::new_in(self.arena);
         loop {
             match self.chars.peek() {
                 Some((_, '{')) => {
@@ -1326,7 +1332,7 @@ impl<'s> Parser<'s> {
         children_parser: &mut F,
     ) -> PResult<T::Intermediate>
     where
-        T: HasJinjaFlowControl<'s>,
+        T: HasJinjaFlowControl<'s> + 's,
         F: FnMut(&mut Self) -> PResult<T>,
     {
         let first_tag = if let Some(first_tag) = first_tag {
@@ -1353,7 +1359,8 @@ impl<'s> Parser<'s> {
         ) || tag_name == "set" && !first_tag.content.contains('=')
         {
             let tag_start = first_tag.start;
-            let mut body = vec![JinjaTagOrChildren::Tag(first_tag)];
+            let mut body = Vec::with_capacity_in(1, self.arena);
+            body.push(JinjaTagOrChildren::Tag(first_tag));
 
             loop {
                 let mut children =
@@ -1387,7 +1394,9 @@ impl<'s> Parser<'s> {
                     if let Some(JinjaTagOrChildren::Children(nodes)) = body.last_mut() {
                         nodes.push(node);
                     } else {
-                        body.push(JinjaTagOrChildren::Children(vec![node]));
+                        let mut children = Vec::with_capacity_in(1, self.arena);
+                        children.push(node);
+                        body.push(JinjaTagOrChildren::Children(children));
                     }
                 }
             }
@@ -1437,7 +1446,7 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_mustache_block_or_interpolation(&mut self) -> PResult<NodeKind<'s>> {
-        let mut controls = vec![];
+        let mut controls = Vec::new_in(self.arena);
         let (raw, _) = self.parse_mustache_interpolation()?;
         let (content, wc_before, wc_after) = strip_hbs_whitespace_control(raw);
         if let Some((prefix, rest)) = content
@@ -1464,7 +1473,8 @@ impl<'s> Parser<'s> {
                 wc_before,
                 wc_after,
             });
-            let mut children = vec![vec![]];
+            let mut children = Vec::with_capacity_in(1, self.arena);
+            children.push(Vec::new_in(self.arena));
             loop {
                 let chars = self.chars.clone();
                 if let Some((content, _)) = self.parse_mustache_interpolation().ok()
@@ -1500,7 +1510,7 @@ impl<'s> Parser<'s> {
                         wc_before: interpolation.prefix == "~",
                         wc_after: interpolation.suffix == "~",
                     });
-                    children.push(vec![]);
+                    children.push(Vec::new_in(self.arena));
                 } else if let Some(nodes) = children.last_mut() {
                     nodes.push(node);
                 }
@@ -1765,7 +1775,7 @@ impl<'s> Parser<'s> {
     }
 
     pub fn parse_root(&mut self) -> PResult<Root<'s>> {
-        let mut children = vec![];
+        let mut children = Vec::new_in(self.arena);
         while self.chars.peek().is_some() {
             children.push(self.parse_node()?);
         }
@@ -1821,7 +1831,7 @@ impl<'s> Parser<'s> {
             .map(|expr| SvelteAttribute { name, expr })
     }
 
-    fn parse_svelte_await_block(&mut self) -> PResult<Box<SvelteAwaitBlock<'s>>> {
+    fn parse_svelte_await_block(&mut self) -> PResult<Box<'s, SvelteAwaitBlock<'s>>> {
         if self
             .try_consume_str("{#await")
             .and_then(|_| self.chars.next_if(|(_, c)| c.is_ascii_whitespace()))
@@ -1963,14 +1973,17 @@ impl<'s> Parser<'s> {
             .and_then(|_| self.chars.next_if(|(_, c)| *c == '}'))
             .is_some()
         {
-            Ok(Box::new(SvelteAwaitBlock {
-                expr,
-                then_binding,
-                catch_binding,
-                children,
-                then_block,
-                catch_block,
-            }))
+            Ok(Box::new_in(
+                SvelteAwaitBlock {
+                    expr,
+                    then_binding,
+                    catch_binding,
+                    children,
+                    then_block,
+                    catch_block,
+                },
+                self.arena,
+            ))
         } else {
             Err(self.emit_error(SyntaxErrorKind::ExpectSvelteBlockEnd))
         }
@@ -1996,8 +2009,8 @@ impl<'s> Parser<'s> {
         }
     }
 
-    fn parse_svelte_block_children(&mut self) -> PResult<Vec<Node<'s>>> {
-        let mut children = vec![];
+    fn parse_svelte_block_children(&mut self) -> PResult<Vec<'s, Node<'s>>> {
+        let mut children = Vec::new_in(self.arena);
         loop {
             match self.chars.peek() {
                 Some((_, '{')) => {
@@ -2029,7 +2042,7 @@ impl<'s> Parser<'s> {
         let expr = {
             let start = self.peek_pos();
             let mut end = start;
-            let mut pair_stack = vec![];
+            let mut pair_stack = Vec::new_in(self.arena);
             loop {
                 match self.chars.peek() {
                     Some((i, c)) if c.is_ascii_whitespace() => {
@@ -2173,7 +2186,7 @@ impl<'s> Parser<'s> {
         let expr = self.parse_svelte_or_astro_expr()?;
         let children = self.parse_svelte_block_children()?;
 
-        let mut else_if_blocks = vec![];
+        let mut else_if_blocks = Vec::new_in(self.arena);
         let mut else_children = None;
         loop {
             if self.chars.next_if(|(_, c)| *c == '{').is_none() {
@@ -2266,7 +2279,7 @@ impl<'s> Parser<'s> {
         let start = self.peek_pos();
         let end;
 
-        let mut pair_stack = vec![];
+        let mut pair_stack = Vec::new_in(self.arena);
         loop {
             match self.chars.next() {
                 Some((_, '{')) => {
@@ -2473,8 +2486,8 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn parse_vento_block_children(&mut self) -> PResult<Vec<Node<'s>>> {
-        let mut children = vec![];
+    fn parse_vento_block_children(&mut self) -> PResult<Vec<'s, Node<'s>>> {
+        let mut children = Vec::new_in(self.arena);
         loop {
             match self.chars.peek() {
                 Some((_, '{')) => {
@@ -2537,11 +2550,12 @@ impl<'s> Parser<'s> {
         ) || matches!(tag_name, "set" | "export") && !first_tag.contains('=')
             || is_function
         {
-            let mut body = vec![VentoTagOrChildren::Tag(VentoTag {
+            let mut body = Vec::with_capacity_in(1, self.arena);
+            body.push(VentoTagOrChildren::Tag(VentoTag {
                 tag: first_tag,
                 trim_prev,
                 trim_next,
-            })];
+            }));
 
             loop {
                 let mut children = self.parse_vento_block_children()?;
@@ -2598,7 +2612,9 @@ impl<'s> Parser<'s> {
                         if let Some(VentoTagOrChildren::Children(nodes)) = body.last_mut() {
                             nodes.push(node);
                         } else {
-                            body.push(VentoTagOrChildren::Children(vec![node]));
+                            let mut children = Vec::with_capacity_in(1, self.arena);
+                            children.push(node);
+                            body.push(VentoTagOrChildren::Children(children));
                         }
                     }
                 } else {
@@ -2683,7 +2699,7 @@ impl<'s> Parser<'s> {
             return Err(self.emit_error(SyntaxErrorKind::ExpectXmlDecl));
         };
 
-        let mut attrs = vec![];
+        let mut attrs = Vec::new_in(self.arena);
         loop {
             match self.chars.peek() {
                 Some((_, '?')) => {
@@ -2833,14 +2849,15 @@ impl<'s> HasJinjaFlowControl<'s> for Attribute<'s> {
     }
 }
 
-pub fn parse_as_interpolated(
-    text: &'_ str,
+pub fn parse_as_interpolated<'s>(
+    text: &'s str,
     base_start: usize,
     language: Language,
     attr: bool,
-) -> (Vec<&'_ str>, Vec<(&'_ str, usize)>) {
-    let mut statics = Vec::with_capacity(1);
-    let mut dynamics = Vec::new();
+    arena: &'s Bump,
+) -> (Vec<'s, &'s str>, Vec<'s, (&'s str, usize)>) {
+    let mut statics = Vec::with_capacity_in(1, arena);
+    let mut dynamics = Vec::new_in(arena);
     let mut chars = text.char_indices().peekable();
     let mut pos = 0;
     let mut brace_stack = 0usize;

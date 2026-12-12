@@ -282,6 +282,7 @@ fn bench_fmt(c: &mut Criterion) {
                 HTML,
                 Language::Html,
                 &Default::default(),
+                &Default::default(),
                 |code, _| Ok(code.into()),
             ))
         });

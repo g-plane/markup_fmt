@@ -22,6 +22,7 @@ fn main() {
         &code,
         detect_language(&file_path).unwrap(),
         &options,
+        &Default::default(),
         |code, hints| -> anyhow::Result<Cow<str>> {
             let ext = hints.ext;
             let additional_config = dprint_plugin_markup::build_additional_config(hints, &options);

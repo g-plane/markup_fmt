@@ -719,6 +719,7 @@ version = "0.28.0"
 dependencies = [
  "aho-corasick",
  "anyhow",
+ "bumpalo",
  "criterion",
  "css_dataset",
  "insta",

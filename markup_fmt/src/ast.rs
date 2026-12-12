@@ -1,3 +1,5 @@
+use bumpalo::{boxed::Box, collections::Vec};
+
 #[derive(Debug)]
 /// Angular for loop: `@for ( ... )`.
 ///
@@ -6,9 +8,9 @@ pub struct AngularFor<'s> {
     pub binding: (&'s str, usize),
     pub expr: (&'s str, usize),
     pub track: Option<(&'s str, usize)>,
-    pub aliases: Vec<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
-    pub empty: Option<Vec<Node<'s>>>,
+    pub aliases: Vec<'s, (&'s str, usize)>,
+    pub children: Vec<'s, Node<'s>>,
+    pub empty: Option<Vec<'s, Node<'s>>>,
 }
 
 #[derive(Debug)]
@@ -18,9 +20,9 @@ pub struct AngularFor<'s> {
 pub struct AngularIf<'s> {
     pub expr: (&'s str, usize),
     pub reference: Option<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
-    pub else_if_blocks: Vec<AngularElseIf<'s>>,
-    pub else_children: Option<Vec<Node<'s>>>,
+    pub children: Vec<'s, Node<'s>>,
+    pub else_if_blocks: Vec<'s, AngularElseIf<'s>>,
+    pub else_children: Option<Vec<'s, Node<'s>>>,
 }
 
 #[derive(Debug)]
@@ -30,14 +32,14 @@ pub struct AngularIf<'s> {
 pub struct AngularElseIf<'s> {
     pub expr: (&'s str, usize),
     pub reference: Option<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
 pub struct AngularGenericBlock<'s> {
     pub keyword: &'s str,
     pub header: Option<&'s str>,
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -64,7 +66,7 @@ pub struct AngularLet<'s> {
 /// See https://angular.dev/api/core/@switch.
 pub struct AngularSwitch<'s> {
     pub expr: (&'s str, usize),
-    pub arms: Vec<AngularSwitchArm<'s>>,
+    pub arms: Vec<'s, AngularSwitchArm<'s>>,
 }
 
 #[derive(Debug)]
@@ -75,7 +77,7 @@ pub struct AngularSwitchArm<'s> {
     pub keyword: &'static str,
     pub expr: Option<(&'s str, usize)>,
     pub expr_naked: bool,
-    pub children: Option<Vec<Node<'s>>>,
+    pub children: Option<Vec<'s, Node<'s>>>,
     pub semicolon: bool,
 }
 
@@ -93,7 +95,7 @@ pub struct AstroAttribute<'s> {
 ///
 /// See https://docs.astro.build/en/reference/astro-syntax/#dynamic-html.
 pub struct AstroExpr<'s> {
-    pub children: Vec<AstroExprChild<'s>>,
+    pub children: Vec<'s, AstroExprChild<'s>>,
     pub has_line_comment: bool,
     pub start: usize,
 }
@@ -102,7 +104,7 @@ pub struct AstroExpr<'s> {
 /// See https://docs.astro.build/en/core-concepts/astro-syntax/#dynamic-html.
 pub enum AstroExprChild<'s> {
     Script(&'s str),
-    Template(Vec<Node<'s>>),
+    Template(Vec<'s, Node<'s>>),
 }
 
 #[derive(Debug)]
@@ -150,9 +152,9 @@ pub struct Doctype<'s> {
 /// See https://developer.mozilla.org/en-US/docs/Web/HTML/Element
 pub struct Element<'s> {
     pub tag_name: &'s str,
-    pub attrs: Vec<Attribute<'s>>,
+    pub attrs: Vec<'s, Attribute<'s>>,
     pub first_attr_same_line: bool,
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
     pub self_closing: bool,
     pub void_element: bool,
 }
@@ -171,7 +173,7 @@ pub struct FrontMatter<'s> {
 ///
 /// See https://jinja.palletsprojects.com/en/stable/templates/#list-of-control-structures.
 pub struct JinjaBlock<'s, T> {
-    pub body: Vec<JinjaTagOrChildren<'s, T>>,
+    pub body: Vec<'s, JinjaTagOrChildren<'s, T>>,
 }
 
 #[derive(Debug)]
@@ -205,7 +207,7 @@ pub struct JinjaTag<'s> {
 #[derive(Debug)]
 pub enum JinjaTagOrChildren<'s, T> {
     Tag(JinjaTag<'s>),
-    Children(Vec<T>),
+    Children(Vec<'s, T>),
 }
 
 #[derive(Debug)]
@@ -219,8 +221,8 @@ pub struct JsComment<'s> {
 ///
 /// See https://mustache.github.io/mustache.5.html
 pub struct MustacheBlock<'s> {
-    pub controls: Vec<MustacheBlockControl<'s>>,
-    pub children: Vec<Vec<Node<'s>>>,
+    pub controls: Vec<'s, MustacheBlockControl<'s>>,
+    pub children: Vec<'s, Vec<'s, Node<'s>>>,
 }
 
 #[derive(Debug)]
@@ -261,7 +263,7 @@ pub struct Node<'s> {
 #[derive(Debug)]
 pub enum NodeKind<'s> {
     AngularFor(AngularFor<'s>),
-    AngularGenericBlocks(Vec<AngularGenericBlock<'s>>),
+    AngularGenericBlocks(Vec<'s, AngularGenericBlock<'s>>),
     AngularIf(AngularIf<'s>),
     AngularInterpolation(AngularInterpolation<'s>),
     AngularLet(AngularLet<'s>),
@@ -279,7 +281,7 @@ pub enum NodeKind<'s> {
     MustacheBlock(MustacheBlock<'s>),
     MustacheInterpolation(MustacheInterpolation<'s>),
     SvelteAtTag(SvelteAtTag<'s>),
-    SvelteAwaitBlock(Box<SvelteAwaitBlock<'s>>),
+    SvelteAwaitBlock(Box<'s, SvelteAwaitBlock<'s>>),
     SvelteEachBlock(SvelteEachBlock<'s>),
     SvelteIfBlock(SvelteIfBlock<'s>),
     SvelteInterpolation(SvelteInterpolation<'s>),
@@ -297,7 +299,7 @@ pub enum NodeKind<'s> {
 
 #[derive(Debug)]
 pub struct Root<'s> {
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -334,7 +336,7 @@ pub struct SvelteAwaitBlock<'s> {
     pub expr: (&'s str, usize),
     pub then_binding: Option<Option<(&'s str, usize)>>, // binding can be optional with `then` keyword only
     pub catch_binding: Option<Option<(&'s str, usize)>>, // binding can be optional with `catch` keyword only
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
     pub then_block: Option<SvelteThenBlock<'s>>,
     pub catch_block: Option<SvelteCatchBlock<'s>>,
 }
@@ -343,14 +345,14 @@ pub struct SvelteAwaitBlock<'s> {
 /// The `{:catch error}...` part of a `SvelteAwaitBlock`.
 pub struct SvelteCatchBlock<'s> {
     pub binding: Option<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
 /// The `{:then value}...` part of a `SvelteAwaitBlock`.
 pub struct SvelteThenBlock<'s> {
     pub binding: Option<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -362,8 +364,8 @@ pub struct SvelteEachBlock<'s> {
     pub binding: Option<(&'s str, usize)>,
     pub index: Option<&'s str>,
     pub key: Option<(&'s str, usize)>,
-    pub children: Vec<Node<'s>>,
-    pub else_children: Option<Vec<Node<'s>>>,
+    pub children: Vec<'s, Node<'s>>,
+    pub else_children: Option<Vec<'s, Node<'s>>>,
 }
 
 #[derive(Debug)]
@@ -372,16 +374,16 @@ pub struct SvelteEachBlock<'s> {
 /// See https://svelte.dev/docs/svelte/if.
 pub struct SvelteIfBlock<'s> {
     pub expr: (&'s str, usize),
-    pub children: Vec<Node<'s>>,
-    pub else_if_blocks: Vec<SvelteElseIfBlock<'s>>,
-    pub else_children: Option<Vec<Node<'s>>>,
+    pub children: Vec<'s, Node<'s>>,
+    pub else_if_blocks: Vec<'s, SvelteElseIfBlock<'s>>,
+    pub else_children: Option<Vec<'s, Node<'s>>>,
 }
 
 #[derive(Debug)]
 /// The `{:else if condition}...` part of a `SvelteIfBlock`.
 pub struct SvelteElseIfBlock<'s> {
     pub expr: (&'s str, usize),
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -398,7 +400,7 @@ pub struct SvelteInterpolation<'s> {
 /// See https://svelte.dev/docs/svelte/key.
 pub struct SvelteKeyBlock<'s> {
     pub expr: (&'s str, usize),
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -407,7 +409,7 @@ pub struct SvelteKeyBlock<'s> {
 /// See https://svelte.dev/docs/svelte/snippet.
 pub struct SvelteSnippetBlock<'s> {
     pub signature: (&'s str, usize),
-    pub children: Vec<Node<'s>>,
+    pub children: Vec<'s, Node<'s>>,
 }
 
 #[derive(Debug)]
@@ -423,7 +425,7 @@ pub struct TextNode<'s> {
 ///
 /// See https://vento.js.org/syntax/blocks.
 pub struct VentoBlock<'s> {
-    pub body: Vec<VentoTagOrChildren<'s>>,
+    pub body: Vec<'s, VentoTagOrChildren<'s>>,
 }
 
 #[derive(Debug)]
@@ -467,7 +469,7 @@ pub struct VentoTag<'s> {
 #[derive(Debug)]
 pub enum VentoTagOrChildren<'s> {
     Tag(VentoTag<'s>),
-    Children(Vec<Node<'s>>),
+    Children(Vec<'s, Node<'s>>),
 }
 
 #[derive(Debug)]
@@ -494,5 +496,5 @@ pub struct VueInterpolation<'s> {
 ///
 /// See https://www.w3.org/TR/xml/#sec-prolog-dtd
 pub struct XmlDecl<'s> {
-    pub attrs: Vec<NativeAttribute<'s>>,
+    pub attrs: Vec<'s, NativeAttribute<'s>>,
 }

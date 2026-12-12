@@ -12,6 +12,7 @@ assert_eq!("<div class=\"container\"></div>\n", &format_text(
     "<div class=container></div>",
     Language::Html,
     &options,
+    &Default::default(),
     |code, _| Ok(code.into()),
 ).unwrap());
 ```
@@ -30,6 +31,7 @@ assert!(matches!(
         "<div>",
         Language::Html,
         &options,
+        &Default::default(),
         |code, _| Ok(code.into()),
     ).unwrap_err(),
     FormatError::Syntax(SyntaxError { .. })
@@ -49,6 +51,7 @@ assert!(matches!(
         "<script>a</script>",
         Language::Html,
         &options,
+        &Default::default(),
         |_, _| Err(Error::msg("external formatter error")),
     ).unwrap_err(),
     FormatError::External(errors) if !errors.is_empty()

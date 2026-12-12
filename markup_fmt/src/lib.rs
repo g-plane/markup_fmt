@@ -12,6 +12,7 @@ mod state;
 use crate::{config::FormatOptions, ctx::Ctx, parser::Parser, printer::DocGen, state::State};
 pub use crate::{ctx::Hints, error::*, parser::Language};
 use anyhow::Error;
+use bumpalo::Bump;
 use std::{borrow::Cow, path::Path};
 use tiny_pretty::{IndentKind, PrintOptions};
 
@@ -38,6 +39,7 @@ use tiny_pretty::{IndentKind, PrintOptions};
 ///     code,
 ///     Language::Html,
 ///     &Default::default(),
+///     &Default::default(),
 ///     |code, _| Ok(code.into()),
 /// ).unwrap();
 /// ```
@@ -51,12 +53,14 @@ pub fn format_text<F>(
     code: &str,
     language: Language,
     options: &FormatOptions,
+    arena: &Arena,
     external_formatter: F,
 ) -> Result<String, FormatError>
 where
     F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
 {
-    let mut parser = Parser::new(code, language);
+    let Arena(arena) = arena;
+    let mut parser = Parser::new(code, language, arena);
     let ast = parser.parse_root().map_err(FormatError::Syntax)?;
 
     if ast.children.first().is_some_and(|child| {
@@ -83,6 +87,7 @@ where
         indent_width: options.layout.indent_width,
         print_width: options.layout.print_width,
         options: &options.language,
+        arena,
         external_formatter,
         external_formatter_errors: Default::default(),
     };
@@ -140,6 +145,16 @@ pub fn detect_language(path: impl AsRef<Path>) -> Option<Language> {
     }
 }
 
+#[derive(Default)]
+/// Arena for memory management.
+pub struct Arena(Bump);
+impl Arena {
+    #[inline]
+    pub fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +165,7 @@ mod tests {
         let _ = format_text(
             "<script type=module>;</script>",
             Language::Html,
+            &Default::default(),
             &Default::default(),
             |code, hints| {
                 ext = Some(hints.ext.to_owned());
@@ -166,6 +182,7 @@ mod tests {
             "<script type=\"module\" lang='ts'>;</script>",
             Language::Html,
             &Default::default(),
+            &Default::default(),
             |code, hints| {
                 ext = Some(hints.ext.to_owned());
                 Ok(Cow::from(code))
@@ -181,6 +198,7 @@ mod tests {
             "<script type=module lang=jsx>;</script>",
             Language::Html,
             &Default::default(),
+            &Default::default(),
             |code, hints| {
                 ext = Some(hints.ext.to_owned());
                 Ok(Cow::from(code))
@@ -195,6 +213,7 @@ mod tests {
         let _ = format_text(
             "<script type=\"module\" lang='tsx'>;</script>",
             Language::Html,
+            &Default::default(),
             &Default::default(),
             |code, hints| {
                 ext = Some(hints.ext.to_owned());
@@ -215,9 +234,13 @@ mod tests {
         ]
         .iter()
         .for_each(|input| {
-            let err = format_text(input, Language::Jinja, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
+            let err = format_text(
+                input,
+                Language::Jinja,
+                &Default::default(),
+                &Default::default(),
+                |code, _| Ok(Cow::from(code)),
+            )
             .unwrap_err();
             std::assert_matches!(
                 err,
@@ -233,9 +256,13 @@ mod tests {
     #[test]
     fn unterminated_interpolation() {
         let format = |input: &str, language| {
-            format_text(input, language, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
+            format_text(
+                input,
+                language,
+                &Default::default(),
+                &Default::default(),
+                |code, _| Ok(Cow::from(code)),
+            )
         };
 
         for input in ["{{{", "{{\"", "{{'", "{{`", "{{ a"] {
@@ -262,9 +289,13 @@ mod tests {
             r#"@for (item of items"; track item) {}"#,
         ] {
             assert!(
-                format_text(input, Language::Angular, &Default::default(), |code, _| {
-                    Ok(Cow::from(code))
-                })
+                format_text(
+                    input,
+                    Language::Angular,
+                    &Default::default(),
+                    &Default::default(),
+                    |code, _| Ok(Cow::from(code)),
+                )
                 .is_err(),
                 "{input:?} should be a syntax error"
             );
@@ -279,9 +310,13 @@ mod tests {
             "{% set x = 1",
             "{% if x %}body{% endif %}{% set y = 2",
         ] {
-            let err = format_text(input, Language::Jinja, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
+            let err = format_text(
+                input,
+                Language::Jinja,
+                &Default::default(),
+                &Default::default(),
+                |code, _| Ok(Cow::from(code)),
+            )
             .unwrap_err();
             std::assert_matches!(
                 err,

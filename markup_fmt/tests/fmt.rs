@@ -1,9 +1,10 @@
 use insta::{Settings, assert_snapshot, glob};
-use markup_fmt::{Language, config::FormatOptions, detect_language, format_text};
+use markup_fmt::{Arena, Language, config::FormatOptions, detect_language, format_text};
 use std::{collections::HashMap, fs, path::Path};
 
 #[test]
 fn fmt_snapshot() {
+    let mut arena = Arena::default();
     let pattern = "fmt/**/*.{html,vue,svelte,astro,jinja,njk,vto,mustache,hbs,xml}";
     glob!(pattern, |path| {
         let input = fs::read_to_string(path).unwrap();
@@ -17,19 +18,20 @@ fn fmt_snapshot() {
 
         if let Some(options) = options {
             options.into_iter().for_each(|(option_name, options)| {
-                let output = run_format_test(path, &input, &options, language);
+                let output = run_format_test(path, &input, &options, language, &arena);
                 build_settings(path).bind(|| {
                     let name = path.file_stem().unwrap().to_str().unwrap();
                     assert_snapshot!(format!("{name}.{option_name}"), output);
                 });
             })
         } else {
-            let output = run_format_test(path, &input, &Default::default(), language);
+            let output = run_format_test(path, &input, &Default::default(), language, &arena);
             build_settings(path).bind(|| {
                 let name = path.file_stem().unwrap().to_str().unwrap();
                 assert_snapshot!(name, output);
             });
         }
+        arena.reset();
     });
 }
 
@@ -38,18 +40,20 @@ fn run_format_test(
     input: &str,
     options: &FormatOptions,
     language: Language,
+    arena: &Arena,
 ) -> String {
-    let output = format_text(input, language, options, |code, _| Ok(code.into()))
+    let output = format_text(input, language, options, arena, |code, _| Ok(code.into()))
         .map_err(|err| format!("failed to format '{}': {:?}", path.display(), err))
         .unwrap();
-    let regression_format = format_text(&output, language, options, |code, _| Ok(code.into()))
-        .map_err(|err| {
-            format!(
-                "syntax error in stability test '{}': {err:?}",
-                path.display(),
-            )
-        })
-        .unwrap();
+    let regression_format =
+        format_text(&output, language, options, arena, |code, _| Ok(code.into()))
+            .map_err(|err| {
+                format!(
+                    "syntax error in stability test '{}': {err:?}",
+                    path.display(),
+                )
+            })
+            .unwrap();
     similar_asserts::assert_eq!(
         output,
         regression_format,

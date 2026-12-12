@@ -122,7 +122,7 @@ impl<'s> DocGen<'s> for AngularGenericBlock<'s> {
     }
 }
 
-impl<'s> DocGen<'s> for Vec<AngularGenericBlock<'s>> {
+impl<'s> DocGen<'s> for bumpalo::collections::Vec<'s, AngularGenericBlock<'s>> {
     fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
@@ -832,8 +832,13 @@ impl<'s> DocGen<'s> for Element<'s> {
                             _ => None,
                         })
                         .unwrap_or("css");
-                    let (statics, dynamics) =
-                        parse_as_interpolated(text_node.raw, text_node.start, ctx.language, false);
+                    let (statics, dynamics) = parse_as_interpolated(
+                        text_node.raw,
+                        text_node.start,
+                        ctx.language,
+                        false,
+                        ctx.arena,
+                    );
                     let masked = mask_interpolations(&statics);
                     let formatted = ctx.format_style(&masked, lang, text_node.start, &state);
                     let doc = Doc::hard_line().concat(reflow_with_indent(
@@ -1247,7 +1252,7 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                 docs.push(maybe_line_break);
             } else if self.name.eq_ignore_ascii_case("style") {
                 let (statics, dynamics) =
-                    parse_as_interpolated(&value, value_start, ctx.language, true);
+                    parse_as_interpolated(&value, value_start, ctx.language, true, ctx.arena);
                 let formatted =
                     ctx.format_style_attr(&mask_interpolations(&statics), value_start, state);
                 quote = compute_attr_value_quote(&formatted, self.quote, ctx);
